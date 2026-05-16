@@ -1,0 +1,857 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>图片OCR重命名打包工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <style>
+        :root {
+            --bg-primary: #0f172a;
+            --bg-secondary: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --accent-start: #6366f1;
+            --accent-end: #8b5cf6;
+        }
+        
+        * {
+            font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', Roboto, sans-serif;
+        }
+        
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+        
+        /* 渐变文字 */
+        .gradient-text {
+            background: linear-gradient(135deg, var(--accent-start), var(--accent-end));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        /* 渐变按钮 */
+        .gradient-btn {
+            background: linear-gradient(135deg, var(--accent-start), var(--accent-end));
+            box-shadow: 0 4px 15px rgba(99, 102, 241, 0.4);
+        }
+        .gradient-btn:hover {
+            box-shadow: 0 6px 20px rgba(99, 102, 241, 0.6);
+        }
+        
+        /* 进度条流光效果 */
+        .shimmer {
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.3), transparent);
+            background-size: 200% 100%;
+            animation: shimmer 1.5s infinite;
+        }
+        @keyframes shimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+        
+        /* 呼吸灯效果 */
+        .breathing {
+            animation: breathing 2s ease-in-out infinite;
+        }
+        @keyframes breathing {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.4); }
+            50% { box-shadow: 0 0 0 8px rgba(99, 102, 241, 0); }
+        }
+        
+        /* 脉冲光晕 */
+        .pulse-glow {
+            animation: pulse-glow 2s ease-in-out infinite;
+        }
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 20px rgba(99, 102, 241, 0.5); }
+            50% { box-shadow: 0 0 40px rgba(139, 92, 246, 0.8); }
+        }
+        
+        /* 入场动画 */
+        .fade-in-up {
+            animation: fadeInUp 0.5s ease-out forwards;
+            opacity: 0;
+            transform: translateY(20px);
+        }
+        @keyframes fadeInUp {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        /* Toast 动画 */
+        .toast-in {
+            animation: toastIn 0.3s ease-out forwards;
+        }
+        .toast-out {
+            animation: toastOut 0.3s ease-in forwards;
+        }
+        @keyframes toastIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes toastOut {
+            from { transform: translateX(0); opacity: 1; }
+            to { transform: translateX(100%); opacity: 0; }
+        }
+        
+        /* 旋转加载器 */
+        .spinner {
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        
+        /* 拖拽上传区高亮 */
+        .drop-highlight {
+            border-color: var(--accent-start) !important;
+            background-color: rgba(99, 102, 241, 0.1) !important;
+        }
+        
+        /* Tooltip */
+        .tooltip {
+            position: relative;
+        }
+        .tooltip::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #0f172a;
+            color: #f1f5f9;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            white-space: nowrap;
+            opacity: 0;
+            visibility: hidden;
+            transition: all 0.2s;
+            z-index: 1000;
+            margin-bottom: 4px;
+            border: 1px solid #334155;
+        }
+        .tooltip:hover::after {
+            opacity: 1;
+            visibility: visible;
+        }
+    </style>
+</head>
+<body class="bg-[#0f172a] text-[#f1f5f9] min-h-screen">
+    <!-- 全屏加载遮罩 -->
+    <div id="loadingOverlay" class="fixed inset-0 bg-[#0f172a]/95 flex items-center justify-center z-50 hidden">
+        <div class="text-center">
+            <div class="w-16 h-16 border-4 border-[#334155] border-t-[#6366f1] rounded-full spinner mx-auto mb-4"></div>
+            <p class="text-[#94a3b8] text-lg">正在初始化 OCR 引擎...</p>
+        </div>
+    </div>
+    
+    <!-- Toast 容器 -->
+    <div id="toastContainer" class="fixed bottom-6 right-6 z-40 flex flex-col gap-2"></div>
+    
+    <!-- 右键菜单 -->
+    <div id="contextMenu" class="fixed bg-[#1e293b] border border-[#334155] rounded-xl shadow-2xl z-50 hidden min-w-[160px]">
+        <div class="py-2">
+            <button class="context-item w-full text-left px-4 py-2 hover:bg-[#334155] transition-colors flex items-center gap-2" data-action="copy">
+                <span>📋</span> 复制识别文字
+            </button>
+            <button class="context-item w-full text-left px-4 py-2 hover:bg-[#334155] transition-colors flex items-center gap-2" data-action="download">
+                <span>💾</span> 单独下载此图
+            </button>
+        </div>
+    </div>
+    
+    <div class="flex flex-col xl:flex-row min-h-screen">
+        <!-- 左侧控制面板 -->
+        <aside id="controlPanel" class="w-full xl:w-[35%] 2xl:w-[30%] bg-[#1e293b] p-6 border-b xl:border-b-0 xl:border-r border-[#334155] flex flex-col">
+            <!-- Logo 区 -->
+            <div class="mb-8">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-[#6366f1] to-[#8b5cf6] flex items-center justify-center text-2xl">
+                        📷
+                    </div>
+                    <div>
+                        <h1 class="text-2xl font-bold gradient-text">图片OCR重命名</h1>
+                        <p class="text-[#94a3b8] text-sm">智能识别 · 一键打包</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 上传区 -->
+            <div id="uploadArea" class="mb-6">
+                <label id="dropZone" class="block cursor-pointer border-2 border-dashed border-[#475569] rounded-2xl p-8 text-center hover:border-[#6366f1] hover:bg-[#334155]/30 transition-all duration-300">
+                    <div class="text-5xl mb-4">📁</div>
+                    <div class="text-lg font-semibold mb-1">选择包含图片的文件夹</div>
+                    <div class="text-[#94a3b8] text-sm mb-3">支持拖拽或点击上传</div>
+                    <div class="flex flex-wrap justify-center gap-2 text-xs text-[#64748b]">
+                        <span class="bg-[#334155] px-2 py-1 rounded-full">.jpg</span>
+                        <span class="bg-[#334155] px-2 py-1 rounded-full">.jpeg</span>
+                        <span class="bg-[#334155] px-2 py-1 rounded-full">.png</span>
+                        <span class="bg-[#334155] px-2 py-1 rounded-full">.webp</span>
+                    </div>
+                </label>
+                <input type="file" webkitdirectory class="hidden" id="folderInput" accept="image/*">
+            </div>
+            
+            <!-- 环形进度 -->
+            <div id="progressSection" class="mb-6 hidden">
+                <div class="flex items-center justify-center gap-6 mb-4">
+                    <div class="relative w-24 h-24">
+                        <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                            <circle cx="50" cy="50" r="45" stroke="#334155" stroke-width="8" fill="none"/>
+                            <circle id="progressCircle" cx="50" cy="50" r="45" stroke="url(#gradient)" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="283" stroke-dashoffset="283"/>
+                            <defs>
+                                <linearGradient id="gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                                    <stop offset="0%" stop-color="#6366f1"/>
+                                    <stop offset="100%" stop-color="#8b5cf6"/>
+                                </linearGradient>
+                            </defs>
+                        </svg>
+                        <div class="absolute inset-0 flex items-center justify-center">
+                            <span id="progressPercent" class="text-xl font-bold">0%</span>
+                        </div>
+                    </div>
+                    <div>
+                        <div id="progressText" class="text-2xl font-bold">0 / 0</div>
+                        <div class="text-[#94a3b8] text-sm">已处理图片</div>
+                    </div>
+                </div>
+                
+                <!-- 进度条 -->
+                <div class="w-full bg-[#334155] rounded-full h-3 overflow-hidden mb-4">
+                    <div id="progressBar" class="h-full bg-gradient-to-r from-[#6366f1] to-[#8b5cf6] transition-all duration-300 relative" style="width: 0%">
+                        <div class="shimmer absolute inset-0"></div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 统计信息 -->
+            <div id="statsSection" class="grid grid-cols-3 gap-3 mb-6 hidden">
+                <div class="bg-[#0f172a] rounded-xl p-4 text-center">
+                    <div id="statTotal" class="text-2xl font-bold text-[#f1f5f9]">0</div>
+                    <div class="text-[#94a3b8] text-xs">总计</div>
+                </div>
+                <div class="bg-[#0f172a] rounded-xl p-4 text-center">
+                    <div id="statSuccess" class="text-2xl font-bold text-[#22c55e]">0</div>
+                    <div class="text-[#94a3b8] text-xs">成功</div>
+                </div>
+                <div class="bg-[#0f172a] rounded-xl p-4 text-center">
+                    <div id="statFail" class="text-2xl font-bold text-[#f59e0b]">0</div>
+                    <div class="text-[#94a3b8] text-xs">失败</div>
+                </div>
+            </div>
+            
+            <!-- 操作按钮 -->
+            <div class="mt-auto space-y-3">
+                <button id="startBtn" class="w-full gradient-btn text-white font-semibold py-4 px-6 rounded-full transition-all duration-300 hidden">
+                    🚀 开始识别
+                </button>
+                <button id="cancelBtn" class="w-full bg-[#ef4444] hover:bg-[#dc2626] text-white font-semibold py-4 px-6 rounded-full transition-all duration-300 hidden">
+                    ⏹️ 取消处理
+                </button>
+                <button id="clearBtn" class="w-full border border-[#475569] hover:border-[#6366f1] hover:text-[#6366f1] text-[#94a3b8] font-semibold py-3 px-6 rounded-full transition-all duration-300 hidden">
+                    🗑️ 清空列表
+                </button>
+            </div>
+        </aside>
+        
+        <!-- 右侧图片列表 -->
+        <main class="flex-1 p-6 overflow-auto">
+            <!-- 空状态 -->
+            <div id="emptyState" class="flex flex-col items-center justify-center h-full text-center py-20">
+                <div class="text-8xl mb-6 opacity-50">🖼️</div>
+                <h2 class="text-2xl font-bold mb-2">暂无图片</h2>
+                <p class="text-[#94a3b8] max-w-md">请在左侧选择包含图片的文件夹，开始 OCR 识别之旅</p>
+                <div class="mt-6 flex gap-2 text-sm text-[#64748b]">
+                    <span class="bg-[#1e293b] px-3 py-1 rounded-full border border-[#334155]">Ctrl+A 全选</span>
+                    <span class="bg-[#1e293b] px-3 py-1 rounded-full border border-[#334155]">Delete 删除</span>
+                    <span class="bg-[#1e293b] px-3 py-1 rounded-full border border-[#334155]">Enter 开始</span>
+                </div>
+            </div>
+            
+            <!-- 图片网格 -->
+            <div id="imageGrid" class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 hidden"></div>
+        </main>
+    </div>
+    
+    <!-- 底部下载栏 -->
+    <div id="downloadBar" class="fixed bottom-0 left-0 right-0 bg-[#1e293b] border-t border-[#334155] p-4 transform translate-y-full transition-transform duration-300 z-30">
+        <div class="container mx-auto flex items-center justify-between max-w-6xl">
+            <div>
+                <div class="text-lg font-semibold">🎉 处理完成！</div>
+                <div id="downloadBarText" class="text-[#94a3b8] text-sm">共处理 X 张图片</div>
+            </div>
+            <button id="downloadBtn" class="gradient-btn text-white font-semibold py-3 px-8 rounded-full transition-all duration-300 pulse-glow">
+                📦 下载 ZIP 文件
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // 全局状态
+        let worker = null;
+        let isCancelled = false;
+        let zip = null;
+        let imageFiles = [];
+        let processedData = new Map();
+        let selectedCardIndex = null;
+        
+        // DOM 元素
+        const folderInput = document.getElementById('folderInput');
+        const dropZone = document.getElementById('dropZone');
+        const uploadArea = document.getElementById('uploadArea');
+        const progressSection = document.getElementById('progressSection');
+        const progressCircle = document.getElementById('progressCircle');
+        const progressPercent = document.getElementById('progressPercent');
+        const progressText = document.getElementById('progressText');
+        const progressBar = document.getElementById('progressBar');
+        const statsSection = document.getElementById('statsSection');
+        const statTotal = document.getElementById('statTotal');
+        const statSuccess = document.getElementById('statSuccess');
+        const statFail = document.getElementById('statFail');
+        const startBtn = document.getElementById('startBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+        const clearBtn = document.getElementById('clearBtn');
+        const emptyState = document.getElementById('emptyState');
+        const imageGrid = document.getElementById('imageGrid');
+        const downloadBar = document.getElementById('downloadBar');
+        const downloadBarText = document.getElementById('downloadBarText');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const contextMenu = document.getElementById('contextMenu');
+        const toastContainer = document.getElementById('toastContainer');
+        
+        const imageExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'];
+        
+        // 初始化事件监听
+        initEventListeners();
+        
+        function initEventListeners() {
+            // 文件夹选择
+            folderInput.addEventListener('change', handleFileSelect);
+            
+            // 拖拽上传
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('drop-highlight');
+            });
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('drop-highlight');
+            });
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('drop-highlight');
+                const items = e.dataTransfer.items;
+                if (items && items.length > 0) {
+                    handleDropItems(items);
+                }
+            });
+            dropZone.addEventListener('click', () => folderInput.click());
+            
+            // 按钮事件
+            startBtn.addEventListener('click', startProcessing);
+            cancelBtn.addEventListener('click', cancelProcessing);
+            clearBtn.addEventListener('click', clearAll);
+            downloadBtn.addEventListener('click', downloadZip);
+            
+            // 键盘快捷键
+            document.addEventListener('keydown', handleKeyboard);
+            
+            // 右键菜单
+            document.addEventListener('click', () => contextMenu.classList.add('hidden'));
+            document.querySelectorAll('.context-item').forEach(item => {
+                item.addEventListener('click', handleContextMenu);
+            });
+        }
+        
+        async function handleDropItems(items) {
+            const files = [];
+            for (let item of items) {
+                if (item.kind === 'file') {
+                    const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+                    if (entry && entry.isDirectory) {
+                        await traverseDirectory(entry, files);
+                    } else {
+                        const file = item.getAsFile();
+                        if (file) files.push(file);
+                    }
+                }
+            }
+            processFiles(files);
+        }
+        
+        async function traverseDirectory(entry, files) {
+            return new Promise((resolve) => {
+                const reader = entry.createReader();
+                reader.readEntries(async (entries) => {
+                    for (let e of entries) {
+                        if (e.isFile) {
+                            const file = await new Promise(res => e.file(res));
+                            files.push(file);
+                        } else if (e.isDirectory) {
+                            await traverseDirectory(e, files);
+                        }
+                    }
+                    resolve();
+                });
+            });
+        }
+        
+        function handleFileSelect(e) {
+            const files = Array.from(e.target.files);
+            processFiles(files);
+        }
+        
+        function processFiles(files) {
+            imageFiles = files.filter(file => isImageFile(file.name));
+            
+            if (imageFiles.length === 0) {
+                showToast('所选文件夹中没有图片文件！', 'error');
+                return;
+            }
+            
+            processedData.clear();
+            emptyState.classList.add('hidden');
+            imageGrid.classList.remove('hidden');
+            statsSection.classList.remove('hidden');
+            startBtn.classList.remove('hidden');
+            clearBtn.classList.remove('hidden');
+            downloadBar.style.transform = 'translateY(100%)';
+            
+            updateStats();
+            renderImageCards();
+            showToast(`已加载 ${imageFiles.length} 张图片`, 'success');
+        }
+        
+        function renderImageCards() {
+            imageGrid.innerHTML = '';
+            
+            imageFiles.forEach((file, index) => {
+                const card = createImageCard(file, index);
+                imageGrid.appendChild(card);
+                
+                // stagger 动画
+                setTimeout(() => {
+                    card.classList.add('fade-in-up');
+                }, index * 50);
+            });
+        }
+        
+        function createImageCard(file, index) {
+            const card = document.createElement('div');
+            card.className = 'bg-[#1e293b] rounded-xl p-4 border border-[#334155] transition-all duration-300 hover:border-[#6366f1] hover:shadow-lg';
+            card.dataset.index = index;
+            card.dataset.file = file.name;
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = card.querySelector('.thumbnail');
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+            
+            card.innerHTML = `
+                <div class="flex gap-4">
+                    <div class="w-20 h-20 rounded-lg overflow-hidden bg-[#334155] flex-shrink-0">
+                        <img class="thumbnail w-full h-full object-cover" alt="${file.name}">
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-start justify-between gap-2 mb-2">
+                            <div class="tooltip flex-1" data-tooltip="${file.name}">
+                                <div class="text-sm font-medium truncate">${file.name}</div>
+                            </div>
+                            <span class="status-badge px-2 py-0.5 rounded-full text-xs font-medium bg-[#475569] text-[#94a3b8] flex-shrink-0">
+                                未处理
+                            </span>
+                        </div>
+                        <div class="text-[#94a3b8] text-xs mb-2">${formatFileSize(file.size)}</div>
+                        <div class="result-text text-lg font-semibold text-[#f1f5f9] truncate" title="">
+                            等待识别...
+                        </div>
+                    </div>
+                </div>
+                <div class="action-buttons mt-3 pt-3 border-t border-[#334155] flex gap-2 hidden">
+                    <button class="retry-btn flex-1 border border-[#475569] hover:border-[#6366f1] hover:text-[#6366f1] text-[#94a3b8] text-sm py-2 rounded-lg transition-colors tooltip" data-tooltip="重新识别">
+                        🔄 重识别
+                    </button>
+                    <button class="delete-btn border border-[#475569] hover:border-[#ef4444] hover:text-[#ef4444] text-[#94a3b8] text-sm py-2 px-4 rounded-lg transition-colors tooltip" data-tooltip="删除">
+                        🗑️
+                    </button>
+                </div>
+            `;
+            
+            // 卡片悬停显示操作按钮
+            card.addEventListener('mouseenter', () => {
+                card.querySelector('.action-buttons').classList.remove('hidden');
+            });
+            card.addEventListener('mouseleave', () => {
+                card.querySelector('.action-buttons').classList.add('hidden');
+            });
+            
+            // 右键菜单
+            card.addEventListener('contextmenu', (e) => {
+                e.preventDefault();
+                selectedCardIndex = index;
+                showContextMenu(e.clientX, e.clientY);
+            });
+            
+            // 按钮事件
+            card.querySelector('.retry-btn').addEventListener('click', () => retryCard(index));
+            card.querySelector('.delete-btn').addEventListener('click', () => deleteCard(index));
+            
+            return card;
+        }
+        
+        async function startProcessing() {
+            if (imageFiles.length === 0) return;
+            
+            isCancelled = false;
+            zip = new JSZip();
+            
+            progressSection.classList.remove('hidden');
+            startBtn.classList.add('hidden');
+            cancelBtn.classList.remove('hidden');
+            downloadBar.style.transform = 'translateY(100%)';
+            
+            loadingOverlay.classList.remove('hidden');
+            
+            try {
+                worker = await Tesseract.createWorker('chi_sim+eng');
+                loadingOverlay.classList.add('hidden');
+                
+                const nameCounts = {};
+                
+                for (let i = 0; i < imageFiles.length; i++) {
+                    if (isCancelled) break;
+                    
+                    const file = imageFiles[i];
+                    const card = imageGrid.children[i];
+                    
+                    updateCardStatus(card, 'processing');
+                    
+                    try {
+                        const { data: { text } } = await worker.recognize(file);
+                        let baseName = sanitizeFilename(text);
+                        
+                        if (baseName === '未识别') {
+                            baseName = `未识别_${file.name.replace(/\.[^/.]+$/, '')}`;
+                        }
+                        
+                        const ext = getExtension(file.name);
+                        
+                        if (nameCounts[baseName] === undefined) {
+                            nameCounts[baseName] = 0;
+                        } else {
+                            nameCounts[baseName]++;
+                            baseName = `${baseName} (${nameCounts[baseName]})`;
+                        }
+                        
+                        const newName = `${baseName}${ext}`;
+                        
+                        const arrayBuffer = await file.arrayBuffer();
+                        zip.file(newName, arrayBuffer);
+                        
+                        processedData.set(i, { text, newName, original: file.name, success: true });
+                        updateCardResult(card, text, newName, true);
+                        
+                    } catch (error) {
+                        console.error(error);
+                        const baseName = `未识别_${file.name.replace(/\.[^/.]+$/, '')}`;
+                        const ext = getExtension(file.name);
+                        
+                        if (nameCounts[baseName] === undefined) {
+                            nameCounts[baseName] = 0;
+                        } else {
+                            nameCounts[baseName]++;
+                        }
+                        
+                        const newName = nameCounts[baseName] > 0 
+                            ? `${baseName} (${nameCounts[baseName]})${ext}` 
+                            : `${baseName}${ext}`;
+                        
+                        const arrayBuffer = await file.arrayBuffer();
+                        zip.file(newName, arrayBuffer);
+                        
+                        processedData.set(i, { text: '', newName, original: file.name, success: false });
+                        updateCardResult(card, '识别失败', newName, false);
+                    }
+                    
+                    updateProgress(i + 1, imageFiles.length);
+                    updateStats();
+                }
+                
+                if (!isCancelled) {
+                    downloadBarText.textContent = `共处理 ${imageFiles.length} 张图片`;
+                    downloadBar.style.transform = 'translateY(0)';
+                    showToast('所有图片处理完成！', 'success');
+                }
+                
+            } catch (error) {
+                console.error(error);
+                showToast(`发生错误：${error.message}`, 'error');
+            } finally {
+                loadingOverlay.classList.add('hidden');
+                cancelBtn.classList.add('hidden');
+                startBtn.classList.remove('hidden');
+                if (worker) {
+                    await worker.terminate();
+                    worker = null;
+                }
+            }
+        }
+        
+        function cancelProcessing() {
+            isCancelled = true;
+            if (worker) {
+                worker.terminate();
+                worker = null;
+            }
+            showToast('已取消处理', 'warning');
+        }
+        
+        function clearAll() {
+            imageFiles = [];
+            processedData.clear();
+            folderInput.value = '';
+            
+            emptyState.classList.remove('hidden');
+            imageGrid.classList.add('hidden');
+            progressSection.classList.add('hidden');
+            statsSection.classList.add('hidden');
+            startBtn.classList.add('hidden');
+            cancelBtn.classList.add('hidden');
+            clearBtn.classList.add('hidden');
+            downloadBar.style.transform = 'translateY(100%)';
+            
+            updateStats();
+        }
+        
+        async function downloadZip() {
+            if (!zip) return;
+            
+            downloadBtn.disabled = true;
+            downloadBtn.textContent = '正在打包...';
+            
+            try {
+                const content = await zip.generateAsync({ type: 'blob' });
+                const url = URL.createObjectURL(content);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `processed_images_${new Date().toISOString().slice(0, 10)}.zip`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                
+                showToast('ZIP 文件已准备好下载！', 'success');
+                
+            } catch (error) {
+                console.error(error);
+                showToast('打包失败：' + error.message, 'error');
+            } finally {
+                downloadBtn.disabled = false;
+                downloadBtn.textContent = '📦 下载 ZIP 文件';
+            }
+        }
+        
+        function updateProgress(current, total) {
+            const percent = Math.round((current / total) * 100);
+            const circumference = 283;
+            const offset = circumference - (percent / 100) * circumference;
+            
+            progressCircle.style.strokeDashoffset = offset;
+            progressPercent.textContent = `${percent}%`;
+            progressText.textContent = `${current} / ${total}`;
+            progressBar.style.width = `${percent}%`;
+        }
+        
+        function updateStats() {
+            const total = imageFiles.length;
+            let success = 0;
+            let fail = 0;
+            
+            processedData.forEach(data => {
+                if (data.success) success++;
+                else fail++;
+            });
+            
+            // 如果还没开始处理，失败数为0
+            if (processedData.size === 0) fail = 0;
+            else fail = processedData.size - success;
+            
+            statTotal.textContent = total;
+            statSuccess.textContent = success;
+            statFail.textContent = fail;
+        }
+        
+        function updateCardStatus(card, status) {
+            const badge = card.querySelector('.status-badge');
+            
+            if (status === 'processing') {
+                badge.textContent = '识别中';
+                badge.className = 'status-badge px-2 py-0.5 rounded-full text-xs font-medium bg-[#3b82f6]/20 text-[#60a5fa] flex-shrink-0';
+                card.classList.add('breathing');
+            }
+        }
+        
+        function updateCardResult(card, text, newName, success) {
+            const badge = card.querySelector('.status-badge');
+            const resultText = card.querySelector('.result-text');
+            
+            card.classList.remove('breathing');
+            
+            if (success) {
+                badge.textContent = '成功';
+                badge.className = 'status-badge px-2 py-0.5 rounded-full text-xs font-medium bg-[#22c55e]/20 text-[#22c55e] flex-shrink-0';
+            } else {
+                badge.textContent = '失败';
+                badge.className = 'status-badge px-2 py-0.5 rounded-full text-xs font-medium bg-[#f59e0b]/20 text-[#f59e0b] flex-shrink-0';
+            }
+            
+            resultText.textContent = newName;
+            resultText.title = text || newName;
+        }
+        
+        function retryCard(index) {
+            // 简化实现：标记为待处理并重新开始
+            showToast('重识别功能需要重新开始处理', 'info');
+        }
+        
+        function deleteCard(index) {
+            imageFiles.splice(index, 1);
+            processedData.delete(index);
+            
+            // 重新调整索引
+            const newData = new Map();
+            processedData.forEach((v, k) => {
+                if (k > index) newData.set(k - 1, v);
+                else if (k < index) newData.set(k, v);
+            });
+            processedData = newData;
+            
+            if (imageFiles.length === 0) {
+                clearAll();
+            } else {
+                renderImageCards();
+                updateStats();
+            }
+            
+            showToast('已删除图片', 'info');
+        }
+        
+        function showContextMenu(x, y) {
+            contextMenu.style.left = `${x}px`;
+            contextMenu.style.top = `${y}px`;
+            contextMenu.classList.remove('hidden');
+        }
+        
+        function handleContextMenu(e) {
+            const action = e.currentTarget.dataset.action;
+            
+            if (selectedCardIndex === null) return;
+            
+            const data = processedData.get(selectedCardIndex);
+            
+            if (action === 'copy' && data) {
+                navigator.clipboard.writeText(data.text || data.newName);
+                showToast('已复制到剪贴板', 'success');
+            } else if (action === 'download' && imageFiles[selectedCardIndex]) {
+                const file = imageFiles[selectedCardIndex];
+                const url = URL.createObjectURL(file);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = data?.newName || file.name;
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+            
+            contextMenu.classList.add('hidden');
+        }
+        
+        function handleKeyboard(e) {
+            if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                showToast('已全选（当前版本为自动处理所有图片）', 'info');
+            } else if (e.key === 'Delete') {
+                showToast('请使用卡片上的删除按钮', 'info');
+            } else if (e.key === 'Enter' && !startBtn.classList.contains('hidden')) {
+                startProcessing();
+            }
+        }
+        
+        function showToast(message, type = 'info') {
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-[#22c55e] border-[#16a34a]',
+                error: 'bg-[#ef4444] border-[#dc2626]',
+                warning: 'bg-[#f59e0b] border-[#d97706]',
+                info: 'bg-[#3b82f6] border-[#2563eb]'
+            };
+            const icons = {
+                success: '✅',
+                error: '❌',
+                warning: '⚠️',
+                info: 'ℹ️'
+            };
+            
+            toast.className = `toast-in flex items-center gap-3 px-4 py-3 rounded-xl border shadow-2xl ${colors[type]}`;
+            toast.innerHTML = `
+                <span class="text-lg">${icons[type]}</span>
+                <span class="text-white font-medium">${message}</span>
+            `;
+            
+            toastContainer.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.classList.remove('toast-in');
+                toast.classList.add('toast-out');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+        
+        // 工具函数
+        function sanitizeFilename(text) {
+            let sanitized = text.replace(/[\\/:*?"<>|]/g, '');
+            sanitized = sanitized.replace(/\r?\n/g, ' ');
+            sanitized = sanitized.replace(/\s+/g, ' ').trim();
+            return sanitized.substring(0, 15) || '未识别';
+        }
+        
+        function getExtension(filename) {
+            const lastDot = filename.lastIndexOf('.');
+            return lastDot > 0 ? filename.substring(lastDot).toLowerCase() : '';
+        }
+        
+        function isImageFile(filename) {
+            const ext = getExtension(filename).toLowerCase();
+            return imageExtensions.includes(ext);
+        }
+        
+        function formatFileSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+    </script>
+</body>
+</html>
